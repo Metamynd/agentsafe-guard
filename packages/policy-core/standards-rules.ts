@@ -259,10 +259,28 @@ export function requiredContextOf(m: Molecule): Map<string, ContextProvenance> {
 }
 
 /**
+ * Whether this request's action is outside the molecule's scope: every atom is a context-value atom naming
+ * `actions` (the only atoms that honour that list), and the request's action is in none of them. Such a molecule
+ * cannot judge the request, so it demands nothing of its context either. A missing or empty action is never out of
+ * scope (fail closed): an agent cannot skip a rule's requirements by not naming what it is doing.
+ */
+export function moleculeOutOfActionScope(m: Molecule, ctx: EvaluationContext): boolean {
+  const action = typeof ctx.action === 'string' ? ctx.action.trim() : '';
+  if (action === '' || !m.atoms || m.atoms.length === 0) return false;
+  return m.atoms.every((a) => {
+    if (!(CONTEXT_VALUE_ATOMS as readonly string[]).includes(a?.predicate)) return false;
+    const listed = Array.isArray(a.config?.actions) ? (a.config.actions as unknown[]).map((x) => String(x).trim()).filter(Boolean) : [];
+    return listed.length > 0 && !listed.includes(action);
+  });
+}
+
+/**
  * The fields, in a stable order, this molecule was required to judge and could not: absent, malformed, or
- * less trusted than the molecule demands. Empty = every requirement is met (or there are none).
+ * less trusted than the molecule demands. Empty = every requirement is met (or there are none), or the request's
+ * action is outside the molecule's scope (`moleculeOutOfActionScope`).
  */
 export function moleculeUnverifiable(m: Molecule, ctx: EvaluationContext): string[] {
+  if (moleculeOutOfActionScope(m, ctx)) return [];
   const bad: string[] = [];
   for (const [field, minimum] of requiredContextOf(m)) {
     if (contextFieldProblem(ctx, field) !== null || !meetsProvenance(provenanceOf(ctx, field), minimum)) bad.push(field);

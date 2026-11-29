@@ -27,6 +27,7 @@ export {
 export {
   moleculeFires,
   moleculeUnverifiable,
+  moleculeOutOfActionScope,
   requiredContextOf,
   CONTEXT_UNVERIFIABLE,
   evaluateStandardRules,

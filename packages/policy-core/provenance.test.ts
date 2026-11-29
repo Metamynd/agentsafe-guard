@@ -394,6 +394,51 @@ describe('attested environment facts', () => {
     expect(contextValueAt({ 'params.op': 'read', params: { op: 'delete-all' } }, 'params.op')).toBe('delete-all');
   });
 
+  describe('a rule scoped to some actions demands its facts only for those actions', () => {
+    const scoped = (actions: unknown, extra: Partial<Molecule> = {}): Molecule => ({
+      ...restartOnlyWhenUnhealthy,
+      atoms: [{ id: 'a1', predicate: 'context-value-not-in', config: { field: 'env.health', values: ['unhealthy'], actions } }],
+      ...extra,
+    });
+    const run = (m: Molecule, action: unknown, attested?: Record<string, unknown>) =>
+      evaluateStandardRules([m], buildRuleContext({ signed: { action }, ...(attested ? { attested } : {}) }) as EvaluationContext);
+
+    it('allows an action the atom does not name, with no fact at all', () => {
+      expect(run(scoped(['service.restart']), 'service.status')).toMatchObject({ decision: 'allow' });
+      expect(moleculeUnverifiable(scoped(['service.restart']), buildRuleContext({ signed: { action: 'service.status' } }) as EvaluationContext)).toEqual([]);
+    });
+
+    it('still escalates a named action with no fact, and judges it on the fact when there is one', () => {
+      expect(run(scoped(['service.restart']), 'service.restart')).toMatchObject({ decision: 'escalate', reasonCode: 'CONTEXT_UNVERIFIABLE' });
+      expect(run(scoped([' service.restart ']), 'service.restart', { 'env.health': 'healthy' })).toMatchObject({ decision: 'block', reasonCode: 'TARGET_HEALTHY' });
+      expect(run(scoped(['service.restart']), 'service.restart', { 'env.health': 'unhealthy' })).toMatchObject({ decision: 'allow' });
+    });
+
+    it('fails closed when the request names no action', () => {
+      for (const action of [undefined, '', '  ', 5]) {
+        expect(run(scoped(['service.restart']), action), String(action)).toMatchObject({ decision: 'escalate', reasonCode: 'CONTEXT_UNVERIFIABLE' });
+      }
+    });
+
+    it('applies everywhere when the atom names no actions, or an empty list', () => {
+      for (const actions of [undefined, [], [''], 'service.restart']) {
+        expect(run(scoped(actions), 'service.status'), JSON.stringify(actions)).toMatchObject({ decision: 'escalate', reasonCode: 'CONTEXT_UNVERIFIABLE' });
+      }
+    });
+
+    it('applies everywhere when any atom is unscoped, or is an atom that ignores actions', () => {
+      const withOther = (atom: Molecule['atoms'][number]) => scoped(['service.restart'], { combinator: 'any', atoms: [scoped(['service.restart']).atoms[0], atom] });
+      expect(run(withOther({ id: 'a2', predicate: 'context-value-in', config: { field: 'env.health', values: ['x'] } }), 'service.status')).toMatchObject({ decision: 'escalate' });
+      expect(run(withOther({ id: 'a2', predicate: 'tool-not-allowed', config: { allowed: ['t'], actions: ['service.restart'] } }), 'service.status')).toMatchObject({ decision: 'escalate' });
+    });
+
+    it('is out of scope only when no atom names the action', () => {
+      const two = scoped(['service.restart'], { combinator: 'any', atoms: [scoped(['service.restart']).atoms[0], { id: 'a2', predicate: 'context-value-in', config: { field: 'env.health', values: ['x'], actions: ['service.scale'] } }] });
+      expect(run(two, 'service.scale')).toMatchObject({ decision: 'escalate', reasonCode: 'CONTEXT_UNVERIFIABLE' });
+      expect(run(two, 'service.status')).toMatchObject({ decision: 'allow' });
+    });
+  });
+
   it('leaves every context without facts exactly as before', () => {
     const before = buildRuleContext({ unsigned: { op: 'read', params: { op: 'x' } }, signed: { action: 'a', amount: 5 } });
     expect(before).toMatchObject({ op: 'read', params: { op: 'x' }, action: 'a', amount: 5 });

@@ -712,7 +712,17 @@ function requiredContextOf(m) {
   }
   return required;
 }
+function moleculeOutOfActionScope(m, ctx) {
+  const action = typeof ctx.action === "string" ? ctx.action.trim() : "";
+  if (action === "" || !m.atoms || m.atoms.length === 0) return false;
+  return m.atoms.every((a) => {
+    if (!CONTEXT_VALUE_ATOMS.includes(a?.predicate)) return false;
+    const listed = Array.isArray(a.config?.actions) ? a.config.actions.map((x) => String(x).trim()).filter(Boolean) : [];
+    return listed.length > 0 && !listed.includes(action);
+  });
+}
 function moleculeUnverifiable(m, ctx) {
+  if (moleculeOutOfActionScope(m, ctx)) return [];
   const bad = [];
   for (const [field, minimum] of requiredContextOf(m)) {
     if (contextFieldProblem(ctx, field) !== null || !meetsProvenance(provenanceOf(ctx, field), minimum)) bad.push(field);
@@ -1281,6 +1291,7 @@ export {
   maxRisk,
   meetsProvenance,
   moleculeFires,
+  moleculeOutOfActionScope,
   moleculeUnverifiable,
   moreRestrictive,
   normalizeContextToken,
