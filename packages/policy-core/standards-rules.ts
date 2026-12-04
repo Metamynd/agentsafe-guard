@@ -92,6 +92,13 @@ export interface Molecule {
    * (features/magp/control-namespaces.ts).
    */
   namespace?: string;
+  /**
+   * Optional: the regulatory OBLIGATIONS this rule implements, by id (e.g. `EUAI-ART-14`, `MYAI-RISK-TIER`). Metadata
+   * like `namespace` — the deterministic gate never reads it to decide. It rides out on the result (`obligations`) so a
+   * decision record can say which obligation a block or review enforced, and so coverage can be computed from the rules
+   * an agent actually runs. The id vocabulary and its validation live in the magp layer (features/magp/source-obligations.ts).
+   */
+  obligations?: string[];
 }
 
 /** The enforceable content of a standard (stored in `standard.documentJson`). */
@@ -109,6 +116,8 @@ export interface StandardRuleResult {
   reasonCode: string | null;
   firedMoleculeId: string | null;
   standardKey: string | null;
+  /** The obligations the winning molecule implements (its `obligations`), when it declares any. Absent otherwise. */
+  obligations?: string[];
   /** Present when the winning molecule could not trust the context it judged: the fields it could not. */
   unverifiableContext?: string[];
   /**
@@ -303,7 +312,7 @@ export function evaluateStandardRules(
   ctx: EvaluationContext,
   standardKey: string | null = null,
 ): StandardRuleResult {
-  let best: { decision: FireDecision; reasonCode: string; id: string; unverifiable?: string[] } | null = null;
+  let best: { decision: FireDecision; reasonCode: string; id: string; unverifiable?: string[]; obligations?: string[] } | null = null;
   const contextSignals: ContextSignal[] = [];
   for (const m of molecules ?? []) {
     const fired = moleculeFires(m, ctx);
@@ -314,7 +323,13 @@ export function evaluateStandardRules(
     if (unverifiable.length > 0 && PRECEDENCE[decision] < PRECEDENCE.escalate) decision = 'escalate';
     const reasonCode = !fired ? CONTEXT_UNVERIFIABLE : firedOnCurrency(m, ctx) ? CURRENCY_NOT_ALLOWED : m.reasonCode;
     if (!best || PRECEDENCE[decision] > PRECEDENCE[best.decision]) {
-      best = { decision, reasonCode, id: m.id, unverifiable: unverifiable.length > 0 ? unverifiable : undefined };
+      best = {
+        decision,
+        reasonCode,
+        id: m.id,
+        unverifiable: unverifiable.length > 0 ? unverifiable : undefined,
+        obligations: Array.isArray(m.obligations) && m.obligations.length > 0 ? [...m.obligations] : undefined,
+      };
     }
   }
   if (!best) return { decision: 'allow', reasonCode: null, firedMoleculeId: null, standardKey };
@@ -323,6 +338,7 @@ export function evaluateStandardRules(
     reasonCode: best.reasonCode,
     firedMoleculeId: best.id,
     standardKey,
+    ...(best.obligations ? { obligations: best.obligations } : {}),
     ...(best.unverifiable ? { unverifiableContext: best.unverifiable } : {}),
     ...(contextSignals.length > 0 ? { contextSignals } : {}),
   };
@@ -421,6 +437,12 @@ export function validateMolecules(molecules: Molecule[] | undefined): { ok: bool
     if (!m.reasonCode) issues.push({ moleculeId: m.id, message: 'molecule is missing a reasonCode' });
     if (!m.atoms || m.atoms.length === 0) {
       issues.push({ moleculeId: m.id, message: 'molecule has no atoms' });
+    }
+    if (m.obligations !== undefined) {
+      const ob = m.obligations as unknown;
+      if (!Array.isArray(ob) || !ob.every((o) => typeof o === 'string' && o.trim() !== '')) {
+        issues.push({ moleculeId: m.id, message: 'obligations must be a list of obligation ids' });
+      }
     }
     if (m.requireProvenance !== undefined) {
       const rp = m.requireProvenance as unknown;

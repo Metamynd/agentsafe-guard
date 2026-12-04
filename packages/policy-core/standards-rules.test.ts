@@ -125,6 +125,41 @@ describe('evaluateBoundStandards (union across an agent’s standards)', () => {
   });
 });
 
+describe('obligation tags ride out on the result, and never change the decision', () => {
+  const oversight: Molecule = {
+    id: 'risk-high',
+    combinator: 'any',
+    atoms: [{ id: 'r', predicate: 'risk-at-or-above', config: { level: 'high' } }],
+    decision: 'escalate',
+    reasonCode: 'RISK_REVIEW',
+    obligations: ['EUAI-ART-14'],
+  };
+
+  it('the winning molecule\'s obligations are on the result', () => {
+    const r = evaluateBoundStandards([{ standardKey: 'eu', document: { molecules: [oversight] } }], ctx({ riskLevel: 'high' }));
+    expect(r).toMatchObject({ decision: 'escalate', firedMoleculeId: 'risk-high', obligations: ['EUAI-ART-14'] });
+  });
+
+  it('a block that outranks the tagged escalate carries the BLOCK\'s (absent) obligations, not the escalate\'s', () => {
+    const r = evaluateStandardRules([oversight, spendMolecule], ctx({ riskLevel: 'high', amount: 500 }));
+    expect(r.decision).toBe('block');
+    expect(r.obligations).toBeUndefined();
+  });
+
+  it('the same rule with and without tags decides identically', () => {
+    const { obligations: _drop, ...untagged } = oversight;
+    const c = ctx({ riskLevel: 'critical' });
+    const { obligations: _o, ...tagged } = evaluateStandardRules([oversight], c);
+    expect(tagged).toEqual(evaluateStandardRules([untagged], c));
+  });
+
+  it('validateMolecules refuses obligations that are not a list of ids', () => {
+    expect(validateMolecules([{ ...oversight, obligations: 'EUAI-ART-14' as unknown as string[] }]).ok).toBe(false);
+    expect(validateMolecules([{ ...oversight, obligations: [''] }]).ok).toBe(false);
+    expect(validateMolecules([oversight]).ok).toBe(true);
+  });
+});
+
 describe('compliance atoms', () => {
   const fires = (predicate: string, config: Record<string, unknown>, over: Partial<EvaluationContext>) =>
     moleculeFires(

@@ -741,7 +741,13 @@ function evaluateStandardRules(molecules, ctx, standardKey = null) {
     if (unverifiable.length > 0 && PRECEDENCE[decision] < PRECEDENCE.escalate) decision = "escalate";
     const reasonCode = !fired ? CONTEXT_UNVERIFIABLE : firedOnCurrency(m, ctx) ? CURRENCY_NOT_ALLOWED : m.reasonCode;
     if (!best || PRECEDENCE[decision] > PRECEDENCE[best.decision]) {
-      best = { decision, reasonCode, id: m.id, unverifiable: unverifiable.length > 0 ? unverifiable : void 0 };
+      best = {
+        decision,
+        reasonCode,
+        id: m.id,
+        unverifiable: unverifiable.length > 0 ? unverifiable : void 0,
+        obligations: Array.isArray(m.obligations) && m.obligations.length > 0 ? [...m.obligations] : void 0
+      };
     }
   }
   if (!best) return { decision: "allow", reasonCode: null, firedMoleculeId: null, standardKey };
@@ -750,6 +756,7 @@ function evaluateStandardRules(molecules, ctx, standardKey = null) {
     reasonCode: best.reasonCode,
     firedMoleculeId: best.id,
     standardKey,
+    ...best.obligations ? { obligations: best.obligations } : {},
     ...best.unverifiable ? { unverifiableContext: best.unverifiable } : {},
     ...contextSignals.length > 0 ? { contextSignals } : {}
   };
@@ -813,6 +820,12 @@ function validateMolecules(molecules) {
     if (!m.reasonCode) issues.push({ moleculeId: m.id, message: "molecule is missing a reasonCode" });
     if (!m.atoms || m.atoms.length === 0) {
       issues.push({ moleculeId: m.id, message: "molecule has no atoms" });
+    }
+    if (m.obligations !== void 0) {
+      const ob = m.obligations;
+      if (!Array.isArray(ob) || !ob.every((o) => typeof o === "string" && o.trim() !== "")) {
+        issues.push({ moleculeId: m.id, message: "obligations must be a list of obligation ids" });
+      }
     }
     if (m.requireProvenance !== void 0) {
       const rp = m.requireProvenance;
